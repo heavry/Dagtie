@@ -303,6 +303,80 @@ impl Drop for Ticket {
     }
 }
 
+pub(crate) fn init_policy(name: &str, policy: Budget) -> Result<()> {
+    init_policy_at(&directory(name)?, policy)
+}
+
+pub(crate) fn list_local() -> Vec<String> {
+    let Ok(entries) = fs::read_dir(".") else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter_map(|n| n.strip_prefix(".agent-budget-").map(str::to_owned))
+        .filter(|n| valid_name(n))
+        .collect();
+    names.sort();
+    names
+}
+
+pub(crate) fn status_report(name: &str) -> Result<serde_json::Value> {
+    let dir = directory(name)?;
+    let (_lock, state) = load(&dir)?;
+    let unresolved = orphaned(&dir, &state)?;
+    drop(_lock);
+    let (spent, held) = state.totals()?;
+    let available = state
+        .policy
+        .project_nusd
+        .filter(|_| unresolved.is_empty())
+        .map(|n| n.saturating_sub(spent).saturating_sub(held));
+    Ok(json!({
+        "account": name,
+        "spent_nusd": spent,
+        "reserved_nusd": held,
+        "available_nusd": available,
+        "unresolved": unresolved,
+        "state": state
+    }))
+}
+
+fn init_policy_at(dir: &Path, policy: Budget) -> Result<()> {
+    if policy.project_nusd.is_none()
+        || policy.rates.is_empty()
+        || policy
+            .model_nusd
+            .keys()
+            .any(|m| !policy.rates.contains_key(m))
+        || policy
+            .rates
+            .iter()
+            .any(|(m, r)| !super::http::valid_model(m, 1) || r.input == 0 || r.output == 0)
+    {
+        return Err("expected project cap and positive input/output rates for each model");
+    }
+    DirBuilder::new()
+        .mode(0o700)
+        .create(dir)
+        .map_err(|_| "budget exists or cannot be created")?;
+    let lock = private(&dir.join("lock"), true)?;
+    lock.lock().map_err(|_| IO)?;
+    save(
+        dir,
+        &State {
+            v: 1,
+            policy,
+            spent_nusd: BTreeMap::new(),
+            summary_settlements: None,
+            next_id: 1,
+            holds: BTreeMap::new(),
+            reconciled_nusd: BTreeMap::new(),
+        },
+    )?;
+    Ok(())
+}
+
 pub fn entry(args: &[String]) -> Result<()> {
     let [cmd, name, rest @ ..] = args else {
         return Err("expected budget command and name");
@@ -311,37 +385,7 @@ pub fn entry(args: &[String]) -> Result<()> {
     if cmd == "init" && rest.is_empty() {
         let policy: Budget =
             serde_json::from_slice(&super::input()?).map_err(|_| "invalid budget")?;
-        if policy.project_nusd.is_none()
-            || policy.rates.is_empty()
-            || policy
-                .model_nusd
-                .keys()
-                .any(|m| !policy.rates.contains_key(m))
-            || policy
-                .rates
-                .iter()
-                .any(|(m, r)| !super::http::valid_model(m, 1) || r.input == 0 || r.output == 0)
-        {
-            return Err("expected project cap and positive input/output rates for each model");
-        }
-        DirBuilder::new()
-            .mode(0o700)
-            .create(&dir)
-            .map_err(|_| "budget exists or cannot be created")?;
-        let lock = private(&dir.join("lock"), true)?;
-        lock.lock().map_err(|_| IO)?;
-        save(
-            &dir,
-            &State {
-                v: 1,
-                policy,
-                spent_nusd: BTreeMap::new(),
-                summary_settlements: None,
-                next_id: 1,
-                holds: BTreeMap::new(),
-                reconciled_nusd: BTreeMap::new(),
-            },
-        )?;
+        init_policy(name, policy)?;
     }
     let patch = if cmd == "limits" && rest.is_empty() {
         Some(serde_json::from_slice::<Budget>(&super::input()?).map_err(|_| "invalid limits")?)

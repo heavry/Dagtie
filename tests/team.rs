@@ -617,4 +617,18 @@ fn fallback_reselects_tokenizer_window_and_cost_model() {
     let view: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(view["tasks"][0]["model"], "custom/two");
     assert_eq!(view["tasks"][0]["context"], result["context"]);
+    let out = Command::new(env!("CARGO_BIN_EXE_dagtie"))
+        .current_dir(&repo.0)
+        .env_clear()
+        .args(["health", "team", "switch"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let health: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(health["usage"]["source"], "mock");
+    assert_eq!(
+        health["context"]["measurements"][0]["counter"],
+        "o200k_base"
+    );
+    assert!(health["local_tool_outcomes"].is_null());
 }

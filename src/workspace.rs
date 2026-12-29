@@ -289,7 +289,6 @@ impl Tree {
     }
 }
 
-#[cfg(feature = "acp")]
 pub fn content_id(dir: &Path, bytes: &[u8]) -> Result<String> {
     let mut child = Command::new("/usr/bin/git")
         .current_dir(dir)
@@ -330,5 +329,69 @@ impl Tree {
             return Err("worktree branch changed; inspect manually");
         }
         self.head()
+    }
+}
+
+pub fn project_base(root: &Path) -> Result<(PathBuf, String)> {
+    let root = root.canonicalize().map_err(|_| "expected project root")?;
+    dir(&root.join(".git"), false)?;
+    if Path::new(git(&root, &["rev-parse", "--show-toplevel"])?.trim_end()) != root {
+        return Err("run from repository root");
+    }
+    let base = head(&root)?;
+    Ok((root, base))
+}
+
+#[cfg(all(feature = "acp", feature = "http"))]
+#[derive(Debug, serde::Serialize)]
+pub struct GitInspection {
+    pub head: String,
+    pub tracked_changes: usize,
+    pub untracked_files: usize,
+    pub diff_check_passed: bool,
+}
+
+#[cfg(all(feature = "acp", feature = "http"))]
+impl Tree {
+    pub fn inspect_diff(&self, base: &str) -> Result<GitInspection> {
+        if !oid(base) {
+            return Err("invalid review base");
+        }
+        let head = self.branch_head()?;
+        git(&self.path, &["merge-base", "--is-ancestor", base, &head])?;
+        let tracked = git(
+            &self.path,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--name-only",
+                "-z",
+                base,
+                "--",
+            ],
+        )?;
+        let untracked = git(
+            &self.path,
+            &["ls-files", "--others", "--exclude-standard", "-z"],
+        )?;
+        let diff_check_passed = git(
+            &self.path,
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--check",
+                base,
+                "--",
+            ],
+        )
+        .is_ok();
+        Ok(GitInspection {
+            head,
+            tracked_changes: tracked.split_terminator('\0').count(),
+            untracked_files: untracked.split_terminator('\0').count(),
+            diff_check_passed,
+        })
     }
 }

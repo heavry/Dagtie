@@ -43,6 +43,13 @@ pub fn entry(args: &[String]) -> Result<()> {
             "{}",
             serde_json::to_string(&report).map_err(|_| "cannot encode ACP result")?
         );
+        super::preferences::record_project_path(
+            Path::new(cwd),
+            "acp",
+            None,
+            None,
+            &[report.status],
+        );
         report.status == Status::Succeeded
     } else {
         let plan: Batch = serde_json::from_slice(&input).map_err(|_| "invalid ACP batch plan")?;

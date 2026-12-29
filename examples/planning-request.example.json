@@ -1,0 +1,17 @@
+{
+  "goal": "Review the project against interface and implementation requirements.",
+  "primary_agent": "frontend",
+  "shared_data": "Operator-approved project context.",
+  "work_items": [
+    {
+      "id": "interface",
+      "agent_id": "frontend",
+      "goal": "Review the interface specification."
+    },
+    {
+      "id": "implementation",
+      "agent_id": "backend",
+      "goal": "Review the implementation."
+    }
+  ]
+}

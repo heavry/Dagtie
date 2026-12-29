@@ -1,0 +1,28 @@
+{
+  "max_parallel": 2,
+  "http_account": "operator-http-account",
+  "acp_registry": "/absolute/private/config.local.acp.json",
+  "agents": {
+    "frontend": {
+      "backend": "http",
+      "role": "Frontend implementation and interface review.",
+      "profile": {
+        "model": "replace-with-authorized-model",
+        "window_tokens": 8192,
+        "input_limit": 7168,
+        "context_k": 4,
+        "output": 256,
+        "margin": 128
+      },
+      "timeout_ms": 30000,
+      "url_env": "FRONTEND_URL",
+      "key_env": "FRONTEND_KEY"
+    },
+    "backend": {
+      "backend": "acp",
+      "role": "Backend implementation and verification.",
+      "registry_id": "antigravity",
+      "timeout_ms": 90000
+    }
+  }
+}

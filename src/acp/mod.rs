@@ -145,10 +145,24 @@ impl PreparedRegistry {
         prompt: &str,
         cancel: &AtomicBool,
     ) -> Result<Report> {
+        self.run_with_limit(id, workdir, prompt, cancel, None)
+    }
+
+    pub fn run_with_limit(
+        &self,
+        id: &str,
+        workdir: &Path,
+        prompt: &str,
+        cancel: &AtomicBool,
+        limit_ms: Option<u64>,
+    ) -> Result<Report> {
         let agent = self.agents.get(id).ok_or(Error::Config)?;
         let workdir = cwd(workdir)?;
         validate_prompt(prompt)?;
-        Ok(agent.run(&workdir, prompt, cancel))
+        if limit_ms.is_some_and(|n| !(100..=600000).contains(&n)) {
+            return Err(Error::Config);
+        }
+        Ok(agent.run(&workdir, prompt, cancel, limit_ms))
     }
 }
 
@@ -537,7 +551,7 @@ impl Session<'_> {
 }
 
 impl AgentConfig {
-    fn run(&self, cwd: &Path, prompt: &str, cancel: &AtomicBool) -> Report {
+    fn run(&self, cwd: &Path, prompt: &str, cancel: &AtomicBool, limit_ms: Option<u64>) -> Report {
         if cancel.load(Ordering::Relaxed) {
             return Report::failed(Error::Cancelled);
         }
@@ -557,7 +571,8 @@ impl AgentConfig {
         let mut session = Session {
             wire: &wire,
             id: None,
-            deadline: started + Duration::from_millis(self.timeout_ms),
+            deadline: started
+                + Duration::from_millis(self.timeout_ms.min(limit_ms.unwrap_or(self.timeout_ms))),
             cancel,
             report: &mut report,
             prompt_started: None,
@@ -670,7 +685,7 @@ impl PreparedRegistry {
                         if thread::Builder::new()
                             .spawn_scoped(scope, move || {
                                 let result = std::panic::catch_unwind(|| {
-                                    agent.run(path, &task.goal, cancel)
+                                    agent.run(path, &task.goal, cancel, None)
                                 })
                                 .unwrap_or_else(|_| Report::failed(Error::Remote));
                                 let _ = tx.send((i, result));

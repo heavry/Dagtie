@@ -1,0 +1,13 @@
+{
+  "max_attempts": 2,
+  "allow_untracked": false,
+  "checks": [
+    {
+      "id": "unit-tests",
+      "binary": "/absolute/path/to/cargo",
+      "args": ["test", "--offline", "--locked"],
+      "inherit_env": ["PATH", "HOME"],
+      "timeout_ms": 120000
+    }
+  ]
+}

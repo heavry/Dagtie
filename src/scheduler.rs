@@ -38,7 +38,6 @@ impl<'a> Graph<'a> {
         Self::build(&plan.tasks, plan.max_parallel)
     }
 
-    #[cfg(feature = "acp")]
     pub fn external(
         tasks: &'a [Task],
         agents: HashSet<&String>,

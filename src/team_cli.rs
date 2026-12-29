@@ -100,7 +100,9 @@ pub fn entry(args: &[String]) -> Result<()> {
             let provider = remote(&mut run.spec)?;
             (repo, guard, run, provider)
         };
+        super::preferences::record_current("team", Some(name), None, &run.states);
         run.drive_with(&repo, n, provider.as_deref())?;
+        super::preferences::record_current("team", Some(name), None, &run.states);
         println!("{}", run.report(&repo)?);
         if run.budget_paused.is_some() {
             return Err("budget paused, review status before resuming");

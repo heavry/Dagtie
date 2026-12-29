@@ -3,7 +3,7 @@ use crossterm::{
     cursor::{Hide, MoveTo, Show},
     event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
     execute, queue,
-    style::{Color, Print, ResetColor, SetForegroundColor},
+    style::{Attribute, Color, Print, ResetColor, SetAttribute, SetForegroundColor},
     terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use rust_agent_cli_dev::workspace::Result;
@@ -87,78 +87,229 @@ impl Panel {
 
     fn draw(&mut self, out: &mut impl Write, (cols, rows): (u16, u16)) -> io::Result<()> {
         let width = usize::from(cols.saturating_sub(1)).max(1);
-        let height = rows.saturating_sub(3) as usize;
+        let framed = width >= 52 && rows >= 10;
+        let inner_w = if framed {
+            width.saturating_sub(4)
+        } else {
+            width
+        };
+        let body_h = if framed {
+            usize::from(rows.saturating_sub(6))
+        } else {
+            usize::from(rows.saturating_sub(3))
+        };
+
         let mut frame = Vec::new();
         queue!(frame, MoveTo(0, 0), Clear(ClearType::All))?;
-        let mut line = |y, text: &str, color| {
+
+        if width < 20 || body_h == 0 {
             queue!(
                 frame,
-                MoveTo(0, y),
-                SetForegroundColor(color),
-                Print(split(text, width).0)
-            )
-        };
-        if width < 20 || height == 0 {
-            line(0, "q 退出 · 请扩大窗口", Color::Yellow)?;
+                MoveTo(0, 0),
+                SetForegroundColor(Color::Yellow),
+                Print(split("q 退出 · 请扩大窗口", width).0),
+                ResetColor
+            )?;
+            out.write_all(&frame)?;
+            return out.flush();
+        }
+
+        let mut content = Vec::new();
+        if let Some(error) = self.error {
+            wrap(&mut content, error, inner_w);
+        }
+        let state = if let Some(d) = &self.data {
+            for row in &d.pages[self.page] {
+                wrap(&mut content, row, inner_w);
+            }
+            d.state.as_str()
         } else {
-            let mut content = Vec::new();
-            if let Some(error) = self.error {
-                wrap(&mut content, error, width);
-            }
-            let state = if let Some(d) = &self.data {
-                for row in &d.pages[self.page] {
-                    wrap(&mut content, row, width);
+            "等待数据"
+        };
+        let (title, header_color) = match self.error {
+            Some(_) if self.data.is_some() => ("读取失败 · 旧快照", Color::Yellow),
+            Some(_) => ("读取失败 · 重试中", Color::Red),
+            None => (
+                self.data.as_ref().map_or("离线只读", |d| d.title),
+                Color::Cyan,
+            ),
+        };
+        let labels = self.data.as_ref().map_or(&TABS, |d| &d.tabs);
+        self.offset = self.offset.min(content.len().saturating_sub(body_h));
+        let end = (self.offset + body_h).min(content.len());
+
+        if framed {
+            let box_w = width;
+            let bar = "─".repeat(box_w.saturating_sub(2));
+            let header_text = format!("◆ Dagtie · {title}  {state}");
+            let header_fit = pad(split(&header_text, inner_w).0, inner_w);
+
+            // Top rounded header bar
+            queue!(
+                frame,
+                MoveTo(0, 0),
+                SetForegroundColor(Color::Cyan),
+                Print(format!("╭{bar}╮")),
+                MoveTo(0, 1),
+                Print("│ "),
+                SetAttribute(Attribute::Bold),
+                SetForegroundColor(header_color),
+                Print(header_fit),
+                SetAttribute(Attribute::Reset),
+                SetForegroundColor(Color::Cyan),
+                Print(" │"),
+                MoveTo(0, 2),
+                SetForegroundColor(Color::DarkGrey),
+                Print(format!("├{bar}┤")),
+            )?;
+
+            // Sleek tab bar
+            queue!(
+                frame,
+                MoveTo(0, 3),
+                SetForegroundColor(Color::DarkGrey),
+                Print("│ ")
+            )?;
+            let mut used = 0usize;
+            for (i, label) in labels.iter().enumerate() {
+                let pill = if self.page == i {
+                    format!("▸ {} {label} ", i + 1)
+                } else {
+                    format!("  {} {label} ", i + 1)
+                };
+                let pill_w = str_width(&pill);
+                if used + pill_w > inner_w {
+                    break;
                 }
-                d.state.as_str()
-            } else {
-                "等待数据"
-            };
-            let (title, color) = match self.error {
-                Some(_) if self.data.is_some() => ("读取失败 · 旧快照", Color::Yellow),
-                Some(_) => ("读取失败 · 重试中", Color::Red),
-                None => (
-                    self.data.as_ref().map_or("离线只读", |d| d.title),
-                    Color::Cyan,
-                ),
-            };
-            line(0, &format!("{title}  {state}"), color)?;
-            let labels = self.data.as_ref().map_or(&TABS, |d| &d.tabs);
-            let tabs = if width >= 49 {
-                labels
-                    .iter()
-                    .enumerate()
-                    .map(|(i, t)| {
-                        if self.page == i {
-                            format!("[{} {t}]", i + 1)
-                        } else {
-                            format!(" {} {t} ", i + 1)
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            } else {
-                format!("{}/4  {}", self.page + 1, labels[self.page])
-            };
-            line(1, &tabs, Color::Green)?;
-            self.offset = self.offset.min(content.len().saturating_sub(height));
-            for (i, row) in content.iter().skip(self.offset).take(height).enumerate() {
-                line(i as u16 + 2, row, Color::Reset)?;
+                if self.page == i {
+                    queue!(
+                        frame,
+                        SetAttribute(Attribute::Bold),
+                        SetForegroundColor(Color::Cyan),
+                        Print(&pill),
+                        SetAttribute(Attribute::Reset)
+                    )?;
+                } else {
+                    queue!(frame, SetForegroundColor(Color::DarkGrey), Print(&pill))?;
+                }
+                used += pill_w;
             }
-            let keys = if width >= 60 {
-                "q 退出   r 刷新   Tab/1-4 切页   j/k 滚动"
+            if inner_w > used {
+                queue!(frame, Print(" ".repeat(inner_w - used)))?;
+            }
+            queue!(
+                frame,
+                SetForegroundColor(Color::DarkGrey),
+                Print(" │"),
+                MoveTo(0, 4),
+                Print(format!("├{bar}┤"))
+            )?;
+
+            // Content rows inside card
+            for i in 0..body_h {
+                let y = 5 + i as u16;
+                let row = content.get(self.offset + i).copied().unwrap_or("");
+                let row_color = row_tone(row, self.error.is_some() && i == 0);
+                let padded = pad(row, inner_w);
+                queue!(
+                    frame,
+                    MoveTo(0, y),
+                    SetForegroundColor(Color::DarkGrey),
+                    Print("│ "),
+                    SetForegroundColor(row_color),
+                    Print(padded),
+                    SetForegroundColor(Color::DarkGrey),
+                    Print(" │")
+                )?;
+            }
+
+            // Bottom rounded footer border with embedded key hints & scroll progress
+            let footer_text = format!(
+                " q 退出 · r 刷新 · Tab/1-4 切页 · ↑↓/j/k 滚动   {end}/{} ",
+                content.len()
+            );
+            let footer_fit = split(&footer_text, box_w.saturating_sub(4)).0;
+            let fill = box_w
+                .saturating_sub(3)
+                .saturating_sub(str_width(footer_fit));
+            queue!(
+                frame,
+                MoveTo(0, rows - 1),
+                SetForegroundColor(Color::DarkGrey),
+                Print("╰─"),
+                SetForegroundColor(Color::Cyan),
+                Print(footer_fit),
+                SetForegroundColor(Color::DarkGrey),
+                Print(format!("{}╯", "─".repeat(fill)))
+            )?;
+        } else {
+            // Compact layout for narrow/short terminals
+            queue!(
+                frame,
+                MoveTo(0, 0),
+                SetForegroundColor(header_color),
+                Print(split(&format!("{title}  {state}"), width).0),
+                MoveTo(0, 1),
+                SetForegroundColor(Color::Green),
+                Print(
+                    split(
+                        &format!("{}/4  {}", self.page + 1, labels[self.page]),
+                        width
+                    )
+                    .0
+                )
+            )?;
+            for (i, row) in content.iter().skip(self.offset).take(body_h).enumerate() {
+                queue!(
+                    frame,
+                    MoveTo(0, i as u16 + 2),
+                    SetForegroundColor(row_tone(row, self.error.is_some() && i == 0)),
+                    Print(split(row, width).0)
+                )?;
+            }
+            let keys = if width >= 44 {
+                "q 退出  r 刷新  1-4 切页  j/k 滚动"
             } else {
                 "q r 1-4 j/k"
             };
-            let end = (self.offset + height).min(content.len());
-            line(
-                rows - 1,
-                &format!("{keys}  {end}/{}", content.len()),
-                Color::Cyan,
+            queue!(
+                frame,
+                MoveTo(0, rows - 1),
+                SetForegroundColor(Color::Cyan),
+                Print(split(&format!("{keys}  {end}/{}", content.len()), width).0)
             )?;
         }
+
         queue!(frame, ResetColor)?;
         out.write_all(&frame)?;
         out.flush()
+    }
+}
+
+fn row_tone(row: &str, is_err: bool) -> Color {
+    if is_err || row.contains("超限") || row.contains("Failed") || row.contains("Conflict") {
+        Color::Red
+    } else if row.contains("预算暂停") || row.contains("未知") || row.contains("Pending") {
+        Color::Yellow
+    } else if row.contains("Succeeded") || row.contains("项目启用") {
+        Color::Green
+    } else if row.starts_with("  ") {
+        Color::DarkGrey
+    } else {
+        Color::Reset
+    }
+}
+
+fn str_width(text: &str) -> usize {
+    text.chars().map(|c| c.width().unwrap_or(0)).sum()
+}
+
+fn pad(text: &str, width: usize) -> String {
+    let w = str_width(text);
+    if w >= width {
+        text.to_owned()
+    } else {
+        format!("{text}{}", " ".repeat(width - w))
     }
 }
 

@@ -1,0 +1,17 @@
+{
+  "shared_data": "Operator-reviewed project requirements.",
+  "tasks": [
+    {
+      "id": "frontend-review",
+      "agent_id": "frontend",
+      "goal": "Review the UI interface requirements."
+    },
+    {
+      "id": "backend-review",
+      "agent_id": "backend",
+      "goal": "Review the backend contract against the approved interface summary.",
+      "depends_on": ["frontend-review"],
+      "handoff_from": ["frontend-review"]
+    }
+  ]
+}

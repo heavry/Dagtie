@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="__DAGTIE_LANG__" data-mode="__DAGTIE_MODE__">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dagtie-token" content="__DAGTIE_TOKEN__">
+  <title>Dagtie</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <style id="dagtie-init-theme">__DAGTIE_INIT_CSS__</style>
+</head>
+<body>
+  <div id="wallpaper-layer" aria-hidden="true"></div>
+
+  <div id="app-shell" class="app-shell is-booting">
+    <aside id="sidebar" class="sidebar" aria-label="Conversations and workspace">
+      <div class="sidebar-top">
+        <div class="brand-lockup">
+          <span class="brand-glyph" aria-hidden="true">◆</span>
+          <span class="brand-name">Dagtie</span>
+          <span id="brand-version" class="brand-ver">0.1</span>
+        </div>
+        <button id="btn-sidebar-close" class="icon-btn mobile-only" type="button" aria-label="Close sidebar"></button>
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="btn-new-thread" class="new-thread-btn" type="button"></button>
+      </div>
+
+      <div id="thread-list" class="thread-list" role="list"></div>
+
+      <div id="sidebar-dock" class="sidebar-dock"></div>
+    </aside>
+
+    <div class="main-pane">
+      <header class="topbar">
+        <div class="topbar-leading">
+          <button id="btn-sidebar-toggle" class="icon-btn" type="button" aria-label="Toggle sidebar"></button>
+          <button id="btn-workspace-pill" class="folder-pill" type="button"></button>
+        </div>
+        <div class="topbar-trailing">
+          <button id="btn-theme-toggle" class="icon-btn" type="button" aria-label="Switch appearance"></button>
+          <button id="btn-lang-toggle" class="toolbar-pill" type="button"></button>
+        </div>
+      </header>
+
+      <div id="stage" class="stage"></div>
+    </div>
+  </div>
+
+  <div id="popover-layer" class="popover-layer" data-open="false" aria-hidden="true"></div>
+  <div id="sheet-root" class="sheet-backdrop" data-open="false" aria-hidden="true" role="dialog" aria-modal="true"></div>
+  <div id="modal-root" class="modal-backdrop" data-open="false" aria-hidden="true" role="dialog" aria-modal="true"></div>
+  <div id="toast-stack" class="toast-stack" aria-live="polite"></div>
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>

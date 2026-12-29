@@ -202,6 +202,11 @@ def tests(binary):
             assert (f.store("chain")/"mixed-1"/"acp-started").exists()
             assert f.invoke(["mixed","inspect","chain","ext"])["receipt"]["worktree_clean"] is False
             f.assert_no_secret("chain")
+            audit=f.invoke(["health","mixed","chain"])
+            assert audit["http_cache"]["counts"]["input_tokens_reported"]==24
+            assert audit["http_cache"]["all_calls_hit_bps"]==3333
+            assert audit["external_acp_sessions_observed"]==1 and audit["run_cost_nusd"] is None
+            assert audit["context"] is None and len(f.server.calls)==len(f.second.calls)==1
 
             # Tampered receipts, unapproved edges and invalid total budgets cannot dispatch.
             simple=spec([task("h1","h","http-first"),task("ext","a","acp-second",["h1"],["h1"])])
@@ -298,6 +303,109 @@ def tests(binary):
             assert len(f.server.calls)==count and f.invoke(["budget","status","interrupt"])["unresolved"]
             assert not (f.store("crash")/"mixed-1").exists()
             f.server.release.set()
+
+            # Reuse confirmed saved route/role preferences and restore from history.
+            f.env["DAGTIE_HOME"]=str(f.root/"local-preferences")
+            f.configure()
+            f.account("profile-http")
+            profile=spec([],second=False)["agents"]
+            profile["h"].update(url_env="LOCAL_ENDPOINT",key_env="LOCAL_SECRET")
+            profile["a"].update(timeout_ms=1200)
+            profile["optional"]=dict(profile["h"],role="Optional reviewer")
+            f.invoke(["profile","save","reusable"],dict(agents=profile,max_parallel=2,
+                       acp_registry=str(f.cfg),http_account="profile-http"))
+            draft=dict(tasks=[task("h1","h","http-first"),task("ext","a","acp-first",["h1"])])
+            rendered=f.invoke(["profile","render","reusable"],draft)
+            assert rendered["plan"]["agents"]["a"]["timeout_ms"]==1200
+            r=f.invoke(["mixed","start-profile","profile-run","reusable","--allow-external","--pause-after","1"],draft)
+            assert [t["status"] for t in r["tasks"]]==["succeeded","pending"]
+            project=f.invoke(["projects","list"])["projects"][0]
+            assert project["path"]==str(f.root) and project["profile"]=="reusable" and project["run"]=="profile-run"
+            assert project["status"]=={"pending":1,"succeeded":1}
+            r=f.invoke(["projects","resume",str(f.root),"--allow-external"])
+            assert all(t["status"]=="succeeded" for t in r["tasks"])
+            project=f.invoke(["projects","list"])["projects"][0]
+            assert project["status"]=={"succeeded":2} and project["profile"]=="reusable"
+            raw=(f.root/"local-preferences"/"preferences.json").read_text()
+            assert HTTP_KEY not in raw and HTTP_KEY2 not in raw and "http-first" not in raw and "acp-first" not in raw
+            f.invoke(["projects","forget",str(f.root)])
+            assert (f.store("profile-run")/"mixed.json").exists()
+
+            # Planner executes only the confirmed exact plan and the selected role(s).
+            before=len(f.server.calls)
+            preview=f.invoke(["plan","preview","reusable"],dict(goal="http-first",primary_agent="h"))
+            assert preview["preview"]["summary"]["mode"]=="single"
+            assert preview["preview"]["summary"]["max_parallel"]==1 and len(f.server.calls)==before
+            f.invoke(["plan","execute","wrong","b"*40],preview,ok=False)
+            tampered=json.loads(json.dumps(preview));tampered["preview"]["plan"]["tasks"][0]["goal"]="tampered"
+            f.invoke(["plan","execute","wrong",preview["approval_id"]],tampered,ok=False)
+            assert len(f.server.calls)==before
+            approved_id=preview["approval_id"]
+            r=f.invoke(["plan","execute","single-http",approved_id],preview)
+            assert len(r["tasks"])==1 and r["tasks"][0]["backend"]=="http" and r["tasks"][0]["status"]=="succeeded"
+            assert r["acp_cost_scope"]=="not_applicable" and len(f.server.calls)==before+1
+            assert not (f.store("single-http")/"mixed-0"/"acp-started").exists()
+            f.invoke(["plan","execute","single-http",approved_id],preview,ok=False)
+            assert len(f.server.calls)==before+1
+            acp_preview=f.invoke(["plan","preview","reusable"],dict(goal="acp-first",primary_agent="a"))
+            assert acp_preview["preview"]["summary"]["estimated_total_cost_nusd"] is None
+            f.invoke(["plan","execute","single-acp",acp_preview["approval_id"]],acp_preview,ok=False)
+            old=f.cfg.read_bytes()
+            f.configure(2200)
+            f.invoke(["plan","execute","stale-registry",acp_preview["approval_id"],"--allow-external"],acp_preview,ok=False)
+            f.cfg.write_bytes(old)
+            r=f.invoke(["plan","execute","single-acp",acp_preview["approval_id"],"--allow-external"],acp_preview)
+            assert len(r["tasks"])==1 and r["tasks"][0]["backend"]=="acp" and r["http_account"] is None
+            assert len(f.server.calls)==before+1
+            complex_preview=f.invoke(["plan","preview","reusable"],dict(goal="separate responsibilities",work_items=[
+                task("h1","h","http-parallel"),task("ext","a","acp-parallel")]))
+            assert complex_preview["preview"]["summary"]["max_parallel"]==2
+            assert complex_preview["preview"]["summary"]["waves_assuming_success"]==[["h1","ext"]]
+            assert complex_preview["preview"]["summary"]["planner_calls"]==0 and len(f.server.calls)==before+1
+            r=f.invoke(["plan","execute","candidate-dag",complex_preview["approval_id"],"--allow-external"],complex_preview)
+            assert r["peak"]==2 and all(t["status"]=="succeeded" for t in r["tasks"])
+            f.assert_no_secret("candidate-dag")
+
+            # Bounded acceptance gate: exact source, real local exit statuses and Git diff.
+            gate=f.root/"gate.local.json"
+            cfg=dict(max_attempts=2,allow_untracked=True,
+                     checks=[dict(id="unit",binary="/usr/bin/python3",args=["-I",SCRIPT,"--check"],timeout_ms=1000)])
+            gate.write_text(json.dumps(cfg))
+            before=len(f.server.calls)
+            f.invoke(["gate","run","single-http","task",str(gate)],ok=False)
+            assert not (f.store("single-http")/"gate-0.json").exists()
+            r=f.invoke(["gate","run","single-http","task",str(gate),"--allow-checks"],ok=False)
+            assert not r["passed"] and r["checks"][0]["exit_code"]==4 and r["model_calls"]==0
+            feedback=f.invoke(["gate","repair","single-http","task"])
+            assert feedback["repair_candidate"] and feedback["remaining_rechecks"]==1
+            changed=dict(cfg,checks=[dict(id="unit",binary="/usr/bin/python3",args=["-I",SCRIPT,"--slow-check"],timeout_ms=1000)])
+            gate.write_text(json.dumps(changed))
+            f.invoke(["gate","run","single-http","task",str(gate),"--allow-checks"],ok=False)
+            assert f.invoke(["gate","status","single-http","task"])["attempts"]==1
+            gate.write_text(json.dumps(cfg))
+            (f.store("single-http")/"mixed-0"/"repair-ok").touch()
+            r=f.invoke(["gate","run","single-http","task",str(gate),"--allow-checks"])
+            assert r["passed"] and r["attempt"]==2 and r["git_after"]["untracked_files"]==1
+            f.invoke(["gate","run","single-http","task",str(gate),"--allow-checks"],ok=False)
+            assert f.invoke(["gate","status","single-http","task"])["attempts"]==2
+            assert len(f.server.calls)==before
+            # Git whitespace failure is independently measured, with no check command execution.
+            (f.store("candidate-dag")/"mixed-0"/"base.txt").write_text("trailing whitespace \n")
+            gate.write_text(json.dumps(dict(cfg,max_attempts=1,allow_untracked=False)))
+            r=f.invoke(["gate","run","candidate-dag","h1",str(gate),"--allow-checks"],ok=False)
+            assert not r["git_before"]["diff_check_passed"] and r["checks_skipped"]==1
+            assert not f.invoke(["gate","repair","candidate-dag","h1"])["repair_candidate"]
+            assert (f.root/"base.txt").read_text()=="unchanged"
+            gate.write_text(json.dumps(dict(max_attempts=1,allow_untracked=True,
+                checks=[dict(id="slow",binary="/usr/bin/python3",args=["-I",SCRIPT,"--slow-check"],timeout_ms=200)])))
+            r=f.invoke(["gate","run","single-acp","task",str(gate),"--allow-checks"],ok=False)
+            assert r["checks"][0]["status"]=="timeout"
+            gate.write_text(json.dumps(dict(max_attempts=1,checks=[dict(id="truth",binary="/usr/bin/true",timeout_ms=1000)])))
+            r=f.invoke(["gate","run","chain","end",str(gate),"--allow-checks"])
+            assert r["passed"] and r["source_receipt_id"]
+            f.invoke(["gate","run","tamper","h1",str(gate),"--allow-checks"],ok=False)
+            assert not (f.store("tamper")/"gate-0.json").exists()
+            assert len(f.server.calls)==before
         finally:
             f.close()
     print("mixed offline scenarios passed")
@@ -306,5 +414,10 @@ def tests(binary):
 if __name__=="__main__":
     if sys.argv[1]=="--acp":
         acp()
+    elif sys.argv[1]=="--check":
+        assert "LOCAL_SECRET" not in os.environ and "SECOND_SECRET" not in os.environ
+        sys.exit(0 if Path("repair-ok").exists() else 4)
+    elif sys.argv[1]=="--slow-check":
+        time.sleep(60)
     else:
         tests(sys.argv[1])

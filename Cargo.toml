@@ -1,8 +1,13 @@
 [package]
 name = "dagtie"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+description = "Lightweight local-first Rust CLI and minimalist Web Workbench for multi-agent coding workflows, Git worktrees, and opt-in plugin marketplaces."
 license = "AGPL-3.0-only"
+repository = "https://github.com/heavry/Dagtie"
+readme = "README.md"
+keywords = ["ai", "agents", "cli", "multi-agent", "acp"]
+categories = ["command-line-utilities", "development-tools"]
 publish = false
 default-run = "dagtie"
 

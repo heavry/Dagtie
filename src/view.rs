@@ -57,6 +57,15 @@ fn events(bytes: &[u8]) -> Result<(Vec<Event>, bool)> {
 }
 
 pub fn journal(bytes: &[u8], model: &str, summary: &str, budget: &Budget) -> Result<JournalView> {
+    journal_with_ledger(bytes, model, summary, budget).map(|(view, _)| view)
+}
+
+pub(crate) fn journal_with_ledger(
+    bytes: &[u8],
+    model: &str,
+    summary: &str,
+    budget: &Budget,
+) -> Result<(JournalView, Ledger)> {
     let (mut events, partial_tail) = events(bytes)?;
     let run = events.first().ok_or("no complete events")?.run.clone();
     let mut state = "incomplete";
@@ -162,22 +171,26 @@ pub fn journal(bytes: &[u8], model: &str, summary: &str, budget: &Budget) -> Res
         return Err("data after terminal event");
     }
     let event_count = events.len();
-    let usage = Ledger::from_events(events, model, summary)?.report(budget)?;
+    let ledger = Ledger::from_events(events, model, summary)?;
+    let usage = ledger.report(budget)?;
     let remaining_nusd = budget
         .project_nusd
         .zip(usage.project.cost_nusd)
         .map(|(cap, cost)| cap.saturating_sub(cost));
-    Ok(JournalView {
-        v: 1,
-        run,
-        state,
-        failure,
-        partial_tail,
-        event_count,
-        usage,
-        turns,
-        remaining_nusd,
-    })
+    Ok((
+        JournalView {
+            v: 1,
+            run,
+            state,
+            failure,
+            partial_tail,
+            event_count,
+            usage,
+            turns,
+            remaining_nusd,
+        },
+        ledger,
+    ))
 }
 
 #[derive(Serialize)]

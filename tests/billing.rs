@@ -111,6 +111,7 @@ fn journal_records_failed_summary_retry_and_separate_worker() {
         revision: 1,
         summary_attempts: 2,
         summary_usage: entry("b").usage,
+        compaction: None,
     };
     let events = [
         Data::Started,

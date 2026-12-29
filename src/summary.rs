@@ -99,6 +99,13 @@ pub struct State {
     pub no_gain: Option<(String, SummaryConfig, Vec<usize>)>,
 }
 
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct CompactionCounts {
+    pub duplicate_reads: usize,
+    pub long_outputs: usize,
+    pub summarized_groups: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Audit {
     pub before: Report,
@@ -107,6 +114,8 @@ pub struct Audit {
     pub revision: usize,
     pub summary_attempts: u8,
     pub summary_usage: Option<Usage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<CompactionCounts>,
 }
 
 impl State {
@@ -190,6 +199,7 @@ impl State {
             revision: self.revisions.len(),
             summary_attempts: 0,
             summary_usage: None,
+            compaction: None,
         };
         if cfg.automatic || manual {
             audit.pruned = input.prune(&mut next)?;
@@ -228,6 +238,15 @@ impl State {
                 }
             }
         }
+        let mut counts = CompactionCounts::default();
+        for change in next.changes.values() {
+            match change {
+                Change::Duplicate { .. } => counts.duplicate_reads += 1,
+                Change::LongOutput => counts.long_outputs += 1,
+                Change::Summarized { .. } => counts.summarized_groups += 1,
+            }
+        }
+        audit.compaction = Some(counts);
         self.view = next;
         Ok(audit)
     }

@@ -72,7 +72,7 @@ fn dagtie_entry_and_legacy_command_share_data() {
     assert_eq!(help.stdout, compatibility_help.stdout);
     assert!(String::from_utf8_lossy(&help.stdout).contains("Dagtie"));
     assert_eq!(d.run(&[]).stdout, help.stdout);
-    assert_eq!(d.run(&["--version"]).stdout, b"Dagtie 0.1.0\n");
+    assert_eq!(d.run(&["--version"]).stdout, b"Dagtie 0.2.0\n");
     let old_run = Command::new(old)
         .current_dir(&d.0)
         .env_clear()

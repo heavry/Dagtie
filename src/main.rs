@@ -5,12 +5,15 @@ mod acp_cli;
 mod context_cli;
 #[cfg(feature = "http")]
 mod context_http;
+#[cfg(all(feature = "acp", feature = "http"))]
+mod gate;
 #[cfg(feature = "http")]
 mod http;
 mod mcp_cli;
 #[cfg(all(feature = "acp", feature = "http"))]
 mod mixed;
 mod mock;
+mod preferences;
 mod team_cli;
 
 use mock::Offline;
@@ -24,17 +27,29 @@ use rust_agent_cli_dev::{
 use std::{
     env,
     fs::OpenOptions,
-    io::{self, BufReader, Read, Write},
+    io::{self, BufReader, IsTerminal, Read, Write},
     os::unix::fs::OpenOptionsExt,
     process::ExitCode,
     time::Duration,
 };
 
 const HELP:&str="Dagtie · offline by default / 默认离线模拟
+  dagtie                         interactive home in a terminal
+  dagtie web [--port N] [--no-open] local web workbench & plugin marketplace
+  dagtie language show | set en|zh
+  dagtie profile save NAME < profile.json | show NAME | list | remove NAME | presets
+  dagtie profile render NAME < task-draft.json
+  dagtie plan preview PROFILE < request.json
+  dagtie plan execute RUN APPROVAL_ID [--allow-external] < preview.json (features acp,http)
+  dagtie gate run RUN TASK CONFIG --allow-checks
+  dagtie gate status|repair RUN TASK
+  dagtie projects list | remember PATH | forget PATH
+  dagtie projects resume PATH --allow-external (saved mixed profile)
   dagtie run [OPTIONS] GOAL
   dagtie acp run CONFIG AGENT CWD --allow-external < prompt.txt (feature acp)
   dagtie acp batch CONFIG --allow-external < acp-plan.json (feature acp)
   dagtie mixed start|resume NAME REGISTRY --http-account NAME --route AGENT URL_ENV KEY_ENV ... --allow-external [--pause-after N] (features acp,http)
+  dagtie mixed start-profile|resume-profile NAME PROFILE --allow-external [--pause-after N]
   dagtie mixed status NAME
   dagtie mixed inspect NAME SOURCE_TASK
   dagtie mixed approve NAME SOURCE_TASK DEST_TASK RECEIPT_ID
@@ -50,6 +65,8 @@ const HELP:&str="Dagtie · offline by default / 默认离线模拟
   dagtie budget reconcile NAME ID --confirmed-nusd AMOUNT
   dagtie view team NAME
   dagtie view journal MODEL SUMMARY_MODEL BUDGET_FILE < events.jsonl
+  dagtie health journal MODEL SUMMARY_MODEL BUDGET_FILE < events.jsonl
+  dagtie health team NAME | mixed NAME
   dagtie usage MODEL SUMMARY_MODEL BUDGET_FILE < events.jsonl
   dagtie mcp --model ID < commands.ndjson
   dagtie team start NAME [HTTP [--account NAME] [--shared FILE]] [--pause-after N] < team.json
@@ -101,6 +118,43 @@ const HELP:&str="Dagtie · offline by default / 默认离线模拟
 Default is a mock echo. Tools are denied by default. Logs are local .agent-*.jsonl.
 Demo in an empty directory:
   dagtie run --demo --allow-create demo.txt --allow-read demo.txt --allow-command uname hello";
+
+const HELP_ZH: &str = "Dagtie · 默认离线，不自动启动真实模型
+  dagtie                                         终端交互首页
+  dagtie web [--port N] [--no-open]             打开本地网页工作台与插件市场
+  dagtie language show | set en|zh             查看/设置语言
+  dagtie profile save NAME < profile.json     保存自由角色及模型/外部 Agent 配置
+  dagtie profile list | show NAME | remove NAME | presets
+  dagtie profile render NAME < task-draft.json
+  dagtie plan preview PROFILE < request.json
+  dagtie plan execute RUN APPROVAL_ID [--allow-external] < preview.json (features acp,http)     预览保存配置与任务图
+  dagtie projects list | remember PATH | forget PATH
+  dagtie projects resume PATH --allow-external    继续有保存 profile 的混合项目
+  dagtie run [OPTIONS] GOAL                    单 Agent
+    --model ID --role ROLE                    自由设置模型/角色
+    --http URL_ENV KEY_ENV                    自带 API 端点与密钥环境变量引用
+    --account NAME --context FILE             HTTP 持久账户与上下文配置
+    --context-k N --max-output N --timeout-ms N --max-turns N
+    --retries N                              HTTP 显式重试次数（预算模式禁止）
+  dagtie team start|resume NAME [HTTP]        HTTP/离线团队
+  dagtie team status|cancel|summary|recall|review|integrate|restore NAME [参数]
+  dagtie acp run CONFIG AGENT CWD --allow-external < prompt.txt
+  dagtie acp batch CONFIG --allow-external < acp-plan.json
+  dagtie mixed start-profile|resume-profile NAME PROFILE --allow-external [--pause-after N]
+  dagtie mixed start|resume NAME REGISTRY --http-account NAME --route AGENT URL_ENV KEY_ENV ... --allow-external [--pause-after N]
+  dagtie mixed status NAME | inspect NAME SOURCE_TASK
+  dagtie mixed approve NAME SOURCE_TASK DEST_TASK RECEIPT_ID
+  dagtie mixed cancel NAME TASK
+  dagtie budget init|status|limits|reconcile NAME [参数]
+  dagtie context count|budget|prepare|summary-plan|summarize|share|inspect|recall|restore [参数]
+  dagtie mcp --model ID < commands.ndjson
+  dagtie plugin inspect|list|enable|call|disable [参数]
+  dagtie view team NAME | view journal MODEL SUMMARY_MODEL BUDGET_FILE < events.jsonl
+  dagtie health journal MODEL SUMMARY_MODEL BUDGET_FILE < events.jsonl
+  dagtie health team NAME | mixed NAME                 上下文/缓存用量体检
+  dagtie check < plan.json
+  dagtie --version
+终端无参数进入首页；重定向时显示帮助。JSON 字段和原始协议不随语言变化；细节用 dagtie language set en 查看英文帮助。";
 
 fn replay(path: String) -> Result<Offline, &'static str> {
     let f = OpenOptions::new()
@@ -419,6 +473,29 @@ fn view(args: &[String]) -> Result<(), &'static str> {
     }
 }
 
+pub(crate) fn health_report(args: &[String]) -> Result<serde_json::Value, &'static str> {
+    use rust_agent_cli_dev::{health, team::Run, workspace::Repo};
+    match args {
+        [cmd, model, summary, file] if cmd == "journal" => {
+            health::journal(&input()?, model, summary, &read_config(file.clone())?)
+        }
+        [cmd, name] if cmd == "team" => health::team(&Run::load(&Repo::open(
+            std::path::Path::new("."),
+            name,
+            false,
+        )?)?),
+        #[cfg(all(feature = "acp", feature = "http"))]
+        [cmd, name] if cmd == "mixed" => mixed::health(name),
+        _ => Err("invalid health arguments, see --help"),
+    }
+}
+
+fn health(args: &[String]) -> Result<(), &'static str> {
+    let report = health_report(args)?;
+    println!("{report}");
+    Ok(())
+}
+
 fn entry() -> Result<(), &'static str> {
     let mut args = env::args_os()
         .skip(1)
@@ -435,13 +512,32 @@ fn entry() -> Result<(), &'static str> {
         Some("acp") => acp_cli::entry(args.as_slice()),
         #[cfg(all(feature = "acp", feature = "http"))]
         Some("mixed") => mixed::entry(args.as_slice()),
+        #[cfg(all(feature = "acp", feature = "http"))]
+        Some("gate") => gate::entry(args.as_slice()),
+        Some("plan") => preferences::plan_entry(args.as_slice()),
+        Some("web") => preferences::web_entry(args.as_slice()),
+        Some(kind @ ("language" | "profile" | "projects")) => {
+            preferences::entry(kind, args.as_slice())
+        }
         Some("mcp") => mcp_cli::entry(args.as_slice()),
         Some("view") => view(args.as_slice()),
+        Some("health") => health(args.as_slice()),
         #[cfg(feature = "http")]
         Some("budget") => account::entry(args.as_slice()),
         Some("usage") => usage(args.as_slice()),
         Some("team") => team_cli::entry(args.as_slice()),
-        Some("run") => run(args),
+        Some("run") => {
+            let result = run(args);
+            if result.is_ok() {
+                preferences::record_current(
+                    "single",
+                    None,
+                    None,
+                    &[rust_agent_cli_dev::scheduler::Status::Succeeded],
+                );
+            }
+            result
+        }
         Some("context") => context_cli::entry(args.as_slice()),
         Some("check") if args.next().is_none() => {
             let buf = input()?;
@@ -458,8 +554,18 @@ fn entry() -> Result<(), &'static str> {
             println!("Dagtie {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
+        None if io::stdin().is_terminal() && io::stdout().is_terminal() => {
+            preferences::interactive_entry()
+        }
         Some("--help" | "-h") | None => {
-            println!("{HELP}");
+            println!(
+                "{}",
+                if preferences::language() == preferences::Language::Zh {
+                    HELP_ZH
+                } else {
+                    HELP
+                }
+            );
             Ok(())
         }
         _ => Err("expected run, team, context or check, see --help"),
