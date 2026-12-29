@@ -1,0 +1,39 @@
+{
+  "plan": {
+    "v": 1,
+    "max_parallel": 2,
+    "agents": [
+      {"id":"a","model":"local/alpha","role":"designer"},
+      {"id":"b","model":"custom/beta","role":"auditor"}
+    ],
+    "tasks": [
+      {"id":"contract","agent_id":"a","goal":"contract"},
+      {"id":"left","agent_id":"a","goal":"left","depends_on":["contract"]},
+      {"id":"right","agent_id":"b","goal":"right","depends_on":["contract"]},
+      {"id":"join","agent_id":"a","goal":"join","depends_on":["contract","left","right"]},
+      {"id":"isolated","agent_id":"b","goal":"isolated","depends_on":["left"]}
+    ]
+  },
+  "profiles": {
+    "local/alpha": {"model":"local/alpha","window_tokens":2048,"output":64,"margin":32},
+    "custom/beta": {"model":"custom/beta","window_tokens":2048,"output":64,"margin":32},
+    "local/notes": {"model":"local/notes","window_tokens":4096,"output":256,"margin":32}
+  },
+  "shared": {"rules":"Stable public rules","project":"project constraints"},
+  "coordination": {
+    "enabled": true,
+    "model": "local/notes",
+    "role": "Notes only",
+    "min_source_tokens": 50,
+    "max_calls": 2,
+    "max_nusd": 10000,
+    "batches": [["contract"], ["left", "right"]]
+  },
+  "http": {
+    "contract": {"file":"contract.txt"},
+    "left": {"file":"left.txt"},
+    "right": {"file":"right.txt","recall":["contract"]},
+    "join": {"file":"join.txt"},
+    "isolated": {"file":"isolated.txt"}
+  }
+}

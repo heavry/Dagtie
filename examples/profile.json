@@ -1,0 +1,14 @@
+{
+  "profile": {
+    "model": "example/worker",
+    "window_tokens": 16384,
+    "context_k": 8,
+    "output": 1024,
+    "margin": 128,
+    "thresholds": {"prune":70,"summarize":85,"target":55}
+  },
+  "summary": {
+    "role": "项目记录员",
+    "profile": {"model":"example/small","window_tokens":8192,"output":512,"margin":64}
+  }
+}

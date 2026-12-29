@@ -1,0 +1,6 @@
+{
+  "abi": 1,
+  "id": "words",
+  "version": "1.0.0",
+  "capabilities": ["count_words", "run_finished"]
+}

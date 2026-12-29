@@ -1,0 +1,4 @@
+{
+  "profile": {"model":"local/example","context_k":8,"window_tokens":10000,"input_limit":9000,"output":1024,"margin":128},
+  "counts": {"system":100,"user":400,"tools":64,"summary":100,"history":4500,"observations":500}
+}

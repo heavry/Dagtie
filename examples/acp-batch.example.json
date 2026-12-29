@@ -1,0 +1,18 @@
+{
+  "max_parallel": 2,
+  "tasks": [
+    {
+      "id": "backend",
+      "agent_id": "antigravity",
+      "goal": "Review backend changes and report findings.",
+      "cwd": "/absolute/path/to/backend-worktree"
+    },
+    {
+      "id": "review",
+      "agent_id": "antigravity",
+      "goal": "Review the separately prepared test worktree.",
+      "cwd": "/absolute/path/to/test-worktree",
+      "depends_on": ["backend"]
+    }
+  ]
+}

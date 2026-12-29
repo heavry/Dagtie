@@ -1,0 +1,19 @@
+{
+  "plan": {
+    "v": 1,
+    "max_parallel": 1,
+    "agents": [{"id":"a","model":"local/main","role":"实现"}],
+    "tasks": [{"id":"build","agent_id":"a","goal":"验证重试与费用上限"}]
+  },
+  "mock": {"build":{"file":"contract.txt","text":"v1","fail_first":2}},
+  "policies": {"a":{"timeout_ms":10000,"retries":1,"fallback":{"model":"local/backup","context_k":8}}},
+  "fixture_usage": {"build":{"input":10,"cached":4,"output":5,"reasoning":2}},
+  "budget": {
+    "rates": {
+      "local/main":{"input":10,"cached":1,"output":20},
+      "local/backup":{"input":10,"cached":1,"output":20}
+    },
+    "project_nusd":328,
+    "model_nusd":{"local/main":328,"local/backup":164}
+  }
+}

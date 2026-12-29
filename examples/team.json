@@ -1,0 +1,21 @@
+{
+  "plan": {
+    "v": 1,
+    "max_parallel": 2,
+    "agents": [
+      {"id":"a","role":"契约设计","model":"local/one","context_k":16},
+      {"id":"b","role":"实现","model":"custom/two","context_k":32},
+      {"id":"c","role":"独立验证","model":"local/one"}
+    ],
+    "tasks": [
+      {"id":"spec","agent_id":"a","goal":"确定接口版本"},
+      {"id":"server","agent_id":"b","goal":"实现服务端","depends_on":["spec"]},
+      {"id":"client","agent_id":"c","goal":"实现客户端","depends_on":["spec"]}
+    ]
+  },
+  "mock": {
+    "spec":{"file":"contract.txt","text":"v1","note":"Use contract.txt schema v1"},
+    "server":{"file":"server.txt","text":"serves v1","expect":{"contract.txt":"v1"},"delay_ms":250},
+    "client":{"file":"client.txt","text":"uses v1","expect":{"contract.txt":"v1"},"delay_ms":250}
+  }
+}

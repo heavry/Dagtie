@@ -1,0 +1,10 @@
+{
+  "agents": {
+    "antigravity": {
+      "binary": "/absolute/path/to/agy",
+      "args": ["acp", "--process-per-session"],
+      "inherit_env": ["HOME", "PATH", "LANG"],
+      "timeout_ms": 120000
+    }
+  }
+}

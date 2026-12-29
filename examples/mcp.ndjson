@@ -1,0 +1,10 @@
+{"op":"start"}
+{"op":"request","task":"build","tool":"mcp_count"}
+{"op":"decide","scope":{"task":"build"},"tool":"mcp_count","allow":true}
+{"op":"inject","task":"build","tools":["mcp_count","mcp_echo"]}
+{"op":"call","task":"build","tool":"mcp_count","arguments":{"text":"hello"}}
+{"op":"decide","scope":"project","tool":"mcp_echo","allow":true}
+{"op":"suggest"}
+{"op":"call","task":"test","tool":"mcp_echo","arguments":{"text":"done"},"defer":true}
+{"op":"stop"}
+{"op":"finish"}

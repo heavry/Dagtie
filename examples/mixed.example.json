@@ -1,0 +1,45 @@
+{
+  "agents": {
+    "review_api": {
+      "backend": "http",
+      "role": "Review interface contracts.",
+      "timeout_ms": 30000,
+      "profile": {
+        "model": "replace-with-exact-authorized-model",
+        "window_tokens": 8192,
+        "input_limit": 7168,
+        "context_k": 4,
+        "output": 256,
+        "margin": 128
+      }
+    },
+    "review_external": {
+      "backend": "acp",
+      "registry_id": "antigravity",
+      "role": "Review implementation details."
+    }
+  },
+  "max_parallel": 2,
+  "shared_data": "Operator-reviewed project requirements.",
+  "tasks": [
+    {
+      "id": "contracts",
+      "agent_id": "review_api",
+      "goal": "Summarize the required interface contract."
+    },
+    {
+      "id": "implementation",
+      "agent_id": "review_external",
+      "goal": "Check the repository against the approved contract.",
+      "depends_on": ["contracts"],
+      "handoff_from": ["contracts"]
+    },
+    {
+      "id": "final",
+      "agent_id": "review_api",
+      "goal": "Review the approved implementation findings.",
+      "depends_on": ["implementation"],
+      "handoff_from": ["implementation"]
+    }
+  ]
+}

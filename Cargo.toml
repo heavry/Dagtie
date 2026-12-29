@@ -1,0 +1,44 @@
+[package]
+name = "dagtie"
+version = "0.1.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+default-run = "dagtie"
+
+[lib]
+name = "rust_agent_cli_dev"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[[bin]]
+name = "dagtie"
+path = "src/main.rs"
+
+[[bin]]
+name = "rust-agent-cli-dev"
+path = "src/legacy.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+
+tiktoken-rs = { version = "0.12.1", default-features = false, optional = true }
+curl = { version = "0.4", default-features = false, optional = true }
+crossterm = { version = "0.29", default-features = false, features = ["events"], optional = true }
+signal-hook = { version = "0.3", default-features = false, optional = true }
+unicode-width = { version = "0.2", default-features = false, optional = true }
+
+[features]
+plugins = []
+acp = ["dep:signal-hook"]
+tokenizers = ["dep:tiktoken-rs"]
+http = ["dep:curl", "dep:signal-hook"]
+tui = ["dep:crossterm", "dep:signal-hook", "dep:unicode-width"]
+
+[[bin]]
+name = "agent-tui"
+path = "src/bin/agent-tui/main.rs"
+required-features = ["tui"]

@@ -1,0 +1,56 @@
+{
+  "base": 0,
+  "config": {
+    "profile": {
+      "model": "example/worker",
+      "window_tokens": 640,
+      "output": 128,
+      "margin": 32
+    },
+    "summary": {
+      "profile": {
+        "model": "example/small",
+        "window_tokens": 4096,
+        "output": 400,
+        "margin": 32
+      },
+      "role": "项目记录员",
+      "retries": 1
+    }
+  },
+  "groups": [
+    {
+      "messages": [
+        {
+          "role": "system",
+          "content": "Keep local records private."
+        }
+      ]
+    },
+    {
+      "messages": [
+        {
+          "role": "user",
+          "content": "Preserve the contract and test it."
+        }
+      ]
+    },
+    {
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "Decision: preserve the contract. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. Synthetic test evidence. "
+        }
+      ]
+    },
+    {
+      "messages": [
+        {
+          "role": "assistant",
+          "content": "Verification complete."
+        }
+      ]
+    }
+  ],
+  "manual": true
+}

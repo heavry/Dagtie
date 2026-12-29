@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "max_parallel": 2,
+  "agents": [
+    {"id": "a", "role": "契约设计", "model": "local/one", "context_k": 16},
+    {"id": "b", "role": "实现", "model": "custom/two", "context_k": 32},
+    {"id": "c", "role": "独立验证", "model": "local/one"}
+  ],
+  "tasks": [
+    {"id": "spec", "agent_id": "a", "goal": "定义数据格式"},
+    {"id": "impl", "agent_id": "b", "goal": "实现接口", "depends_on": ["spec"]},
+    {"id": "test", "agent_id": "c", "goal": "编写契约测试", "depends_on": ["spec"]}
+  ]
+}
